@@ -1,0 +1,155 @@
+    <!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cross‑Device Haunted TimeTrap</title>
+<style>
+/* Same haunted styling like before */
+body{margin:0;padding:0;background:#0e0e0e;color:#eaeaea;font-family:monospace;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center;overflow:hidden;transition:background 1s;}
+#screen{width:90%;max-width:500px;position:relative;z-index:2;}
+button{background:#111;color:#eaeaea;border:1px solid #444;padding:18px 25px;margin:10px;cursor:pointer;font-size:1.2em;border-radius:10px;transition:background 0.3s,transform 0.2s;}
+button:hover{background:#222;transform:scale(1.05);}
+p{font-size:1.2em;line-height:1.5em;}
+</style>
+</head>
+<body>
+
+<div id="screen"></div>
+
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+
+<!-- Audio -->
+<audio id="heartbeat" loop src="https://www.soundjay.com/human/heartbeat-01.mp3"></audio>
+<audio id="ambient" loop src="https://www.soundjay.com/horror/horror-ambience-01.mp3"></audio>
+<audio id="ding" src="https://www.soundjay.com/button/beep-07.mp3"></audio>
+<audio id="wrong" src="https://www.soundjay.com/button/beep-10.mp3"></audio>
+
+<script>
+// 🔥 Firebase Config — replace with yours
+// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+const firebaseConfig = {
+  apiKey: "AIzaSyB1NtjOYdfU_tgdJOf8YyebU4xAKeQomOU",
+  authDomain: "add-web-app-28989.firebaseapp.com",
+  projectId: "add-web-app-28989",
+  storageBucket: "add-web-app-28989.firebasestorage.app",
+  messagingSenderId: "834642307047",
+  appId: "1:834642307047:web:3fa2daba8555cd03817f42",
+  measurementId: "G-WW75CJ8DNY"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+// Audio helpers
+const heartbeat = document.getElementById("heartbeat");
+const ambient = document.getElementById("ambient");
+const ding = document.getElementById("ding");
+const wrong = document.getElementById("wrong");
+function playAudio(a){a.play().catch(()=>{});}
+
+// UI Elements
+const screen = document.getElementById("screen");
+
+// Unique ID for player
+let playerId = localStorage.getItem("playerId");
+if(!playerId){
+  playerId = "p_" + Math.random().toString(36).substring(2);
+  localStorage.setItem("playerId", playerId);
+}
+
+// Default trap count
+const TOTAL_TRAPS = 3;
+
+// Sync listener
+db.ref("players/" + playerId).on("value", snapshot => {
+  const data = snapshot.val();
+  if(data){
+    handleSync(data);
+  } else {
+    // first time
+    startTrap(1);
+  }
+});
+
+// Create / Initialize trap data
+function startTrap(trapNumber){
+  playAudio(heartbeat);
+  playAudio(ambient);
+
+  db.ref("players/" + playerId + "/trap" + trapNumber).set({
+    trap: trapNumber,
+    startTime: Date.now(),
+    waitTime: randomWait(),
+    state: "locked"
+  });
+}
+
+// Wait times
+function randomWait(){
+  const options = [
+    3*3600000, 6*3600000, 12*3600000,
+    24*3600000, 3*24*3600000, 7*24*3600000
+  ];
+  return options[Math.floor(Math.random()*options.length)];
+}
+
+// Sync handler
+function handleSync(data){
+  // find latest trap
+  let trapKeys = Object.keys(data).sort();
+  let latest = trapKeys[trapKeys.length - 1];
+  let trapObj = data[latest];
+  runTrapDisplay(trapObj);
+}
+
+// Display logic depending on trap state
+function runTrapDisplay(trapObj){
+  const now = Date.now();
+  if(trapObj.state === "locked"){
+    if(now - trapObj.startTime < trapObj.waitTime){
+      screen.innerHTML = `<p>Waiting for trap ${trapObj.trap}...</p>`;
+    } else {
+      showMemoryTest(trapObj);
+    }
+  } else if(trapObj.state === "result"){
+    screen.innerHTML = `<p>${trapObj.resultText}</p>`;
+    if(trapObj.trap < TOTAL_TRAPS){
+      screen.innerHTML += `<button onclick="startTrap(${trapObj.trap+1})">Next Trap</button>`;
+    } else {
+      screen.innerHTML += `<p>All traps done.</p>`;
+    }
+  }
+}
+
+// Memory test UI
+function showMemoryTest(trapObj){
+  screen.innerHTML = `<p>What did you choose in trap ${trapObj.trap}?</p>`;
+  ["Square","Triangle","Circle","Star"].forEach(choice =>{
+    screen.innerHTML += `<button onclick="submitMemory('${choice}',${trapObj.trap})">${choice}</button>`;
+  });
+}
+
+// Submit memory answer
+function submitMemory(answer, trapNum){
+  db.ref("players/" + playerId + "/trap" + trapNum).once("value").then(snapshot => {
+    let trapData = snapshot.val();
+    let correct = Math.random() < 0.6; // 60% chance correct
+    let text;
+    if(correct) {
+      text = "Your memory survived time.";
+      playAudio(ding);
+    } else {
+      text = "Time fooled your memory.";
+      playAudio(wrong);
+    }
+    trapData.state = "result";
+    trapData.resultText = text;
+    db.ref("players/" + playerId + "/trap" + trapNum).set(trapData);
+  });
+}
+</script>
+
+</body>
+</html>
